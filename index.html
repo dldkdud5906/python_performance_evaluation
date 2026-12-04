@@ -1,0 +1,1720 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>정보과 파이썬 실습실 (VS Code + AI 튜터)</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Phosphor Icons -->
+  <script src="https://unpkg.com/@phosphor-icons/web"></script>
+  <!-- Pyodide (AMD define 충돌 방지 최신 안정 버전) -->
+  <script src="https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js"></script>
+  <!-- Monaco Editor Loader -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+
+  <style>
+    /* VS Code 다크 테마 커스텀 스크롤바 */
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #1e1e1e; }
+    ::-webkit-scrollbar-thumb { background: #3e3e42; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #55555c; }
+    
+    .font-code {
+      font-family: 'Fira Code', 'Cascadia Code', Consolas, Menlo, monospace;
+    }
+    /* 모달 디스플레이 충돌 방지 */
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body class="bg-[#181818] text-[#cccccc] font-sans h-screen flex flex-col overflow-hidden select-none">
+
+  <!-- 초기 진입 화면 (수행평가 시작 전 필수 입력) -->
+  <div id="initial-login-screen" class="fixed inset-0 bg-[#141414]/95 flex flex-col items-center justify-center z-[100] p-4 backdrop-blur-md transition-opacity duration-300">
+    <div class="bg-[#1e1e1e] w-full max-w-md rounded-2xl border border-[#333] p-8 shadow-2xl flex flex-col items-center transform transition-transform scale-100">
+      <div class="w-16 h-16 bg-blue-500/10 text-blue-400 rounded-full flex items-center justify-center mb-5 border border-blue-500/20">
+        <i class="ph-bold ph-graduation-cap text-3xl"></i>
+      </div>
+      <h1 class="text-xl font-bold text-white mb-2 tracking-tight">[수행평가] 나도 프로그래머</h1>
+      <p class="text-gray-400 text-[13px] mb-8 text-center leading-relaxed">
+        실습실에 입장하기 위해<br>본인의 <b class="text-gray-200">학번</b>과 <b class="text-gray-200">이름</b>을 정확히 입력해 주세요.
+      </p>
+      
+      <div class="w-full space-y-4 mb-8">
+        <div>
+          <label class="block text-gray-300 text-[11px] font-semibold mb-1.5 uppercase tracking-wider">학번 (Student ID)</label>
+          <input type="text" id="initial-student-id" placeholder="예: 1101" class="w-full bg-[#141414] border border-[#3e3e42] rounded-lg px-4 py-3 text-white focus:outline-none focus:border-blue-500 font-code text-sm transition placeholder:text-gray-600">
+        </div>
+        <div>
+          <label class="block text-gray-300 text-[11px] font-semibold mb-1.5 uppercase tracking-wider">이름 (Name)</label>
+          <input type="text" id="initial-student-name" placeholder="예: 홍길동" class="w-full bg-[#141414] border border-[#3e3e42] rounded-lg px-4 py-3 text-white focus:outline-none focus:border-blue-500 text-sm transition placeholder:text-gray-600">
+        </div>
+      </div>
+
+      <button onclick="startAssessment()" class="w-full bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold py-3.5 rounded-lg transition shadow-lg flex items-center justify-center gap-2">
+        <span>수행평가 시작하기</span>
+        <i class="ph-bold ph-arrow-right"></i>
+      </button>
+    </div>
+  </div>
+
+  <!-- 수행평가 종료 화면 (제출 완료 후 표시) -->
+  <div id="completion-screen" class="fixed inset-0 bg-[#141414]/95 flex flex-col items-center justify-center z-[200] p-4 backdrop-blur-md hidden">
+    <div class="bg-[#1e1e1e] w-full max-w-md rounded-2xl border border-green-500/30 p-10 shadow-2xl flex flex-col items-center text-center">
+      <div class="w-20 h-20 bg-green-500/10 text-green-400 rounded-full flex items-center justify-center mb-6 border border-green-500/20">
+        <i class="ph-bold ph-check-circle text-5xl"></i>
+      </div>
+      <h1 class="text-2xl font-bold text-white mb-3 tracking-tight">수행평가 제출 완료</h1>
+      <p class="text-gray-300 text-sm mb-2 leading-relaxed">
+        수고하셨습니다!<br><span id="completion-student-name" class="font-bold text-blue-400"></span> 학생의 코드가 성공적으로 제출되었습니다.
+      </p>
+      <p class="text-red-400 text-xs mt-6 bg-red-500/10 px-3 py-2.5 rounded-lg border border-red-500/20 flex items-center gap-1.5">
+        <i class="ph-fill ph-warning-circle text-sm"></i>
+        <span>제출이 완료되어 더 이상 코드를 수정할 수 없습니다.</span>
+      </p>
+    </div>
+  </div>
+
+  <!-- 최상단 헤더 네비게이션 -->
+  <header class="bg-[#2d2d2d] h-12 flex items-center justify-between px-4 border-b border-[#3c3c3c] z-10 shrink-0">
+    <div class="flex items-center space-x-3">
+      <!-- 교사 시크릿 트리거: 3회 연속 클릭 시 교사 모드 진입 -->
+      <div id="header-secret-trigger" onclick="handleSecretLogoClick()" title="정보 실습실 (3회 클릭 시 교사 모드)" class="flex items-center text-blue-400 font-semibold text-sm cursor-pointer select-none group">
+        <i class="ph-bold ph-terminal-window text-lg mr-2 text-blue-400 group-hover:text-blue-300 transition"></i>
+        <span class="group-hover:text-blue-200 transition">정보 실습실</span>
+        <span class="mx-2 text-[#555] font-normal">|</span>
+        <span class="text-xs text-gray-300 font-normal">Python 3.11</span>
+      </div>
+      <span id="pyodide-status-badge" class="bg-yellow-500/20 text-yellow-300 border border-yellow-500/30 text-[11px] px-2 py-0.5 rounded flex items-center gap-1.5">
+        <span class="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse"></span>
+        인터프리터 로딩 중...
+      </span>
+    </div>
+
+    <!-- 우측 제어 메뉴 & 학생 포인트 현황 -->
+    <div class="flex items-center space-x-2.5">
+      <!-- AI 튜터 열기/닫기 토글 버튼 -->
+      <button onclick="toggleAiChatPanel()" id="ai-toggle-btn" class="flex items-center gap-1.5 bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border border-purple-500/40 px-3 py-1 rounded-md text-xs font-semibold transition active:scale-95 shadow-sm">
+        <i class="ph-fill ph-robot text-sm text-purple-400"></i>
+        <span>AI 튜터</span>
+      </button>
+
+      <!-- 학생 식별 정보 배지 (수정 불가) -->
+      <div class="flex items-center bg-[#1e1e1e] border border-[#3e3e42] px-2.5 py-1 rounded-md text-xs text-gray-300">
+        <i class="ph-bold ph-user text-blue-400 mr-1.5"></i>
+        <span id="student-display-badge">학번/이름 설정</span>
+      </div>
+
+      <!-- 과제 제출 완료 버튼 -->
+      <button onclick="openSubmitModal()" class="flex items-center gap-1.5 bg-[#6366f1] hover:bg-[#4f46e5] active:scale-95 text-white text-xs font-semibold px-3 py-1 rounded-md transition shadow-sm">
+        <i class="ph-bold ph-paper-plane-tilt"></i>
+        <span>과제 제출 완료</span>
+      </button>
+
+      <!-- 교사 관리자 모드 열기 버튼 (기본 숨김: hidden) -->
+      <button id="teacher-access-btn" onclick="requestTeacherAccess()" class="hidden items-center gap-1.5 text-xs bg-[#0e639c] hover:bg-[#1177bb] text-white px-3 py-1.5 rounded transition shadow-sm font-medium">
+        <i class="ph-bold ph-lock-key text-xs text-blue-200"></i>
+        <span>문제 출제 및 관리</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 메인 작업창 (3단 분할: 문제 및 힌트 / Monaco 에디터 및 터미널 / AI 튜터) -->
+  <main class="flex-1 flex overflow-hidden">
+    
+    <!-- 좌측 사이드바: 문제 내용 및 단계별 힌트 영역 -->
+    <section class="w-80 lg:w-96 bg-[#252526] border-r border-[#3c3c3c] flex flex-col overflow-hidden shrink-0">
+      <!-- 상단 탭 -->
+      <div class="bg-[#1e1e1e] px-4 py-2 text-xs font-semibold text-gray-300 border-b border-[#3c3c3c] flex items-center justify-between shrink-0">
+        <span class="flex items-center gap-1.5 text-blue-400">
+          <i class="ph-bold ph-book-open"></i> 실습 과제 안내
+        </span>
+        <span id="problem-step-badge" class="bg-[#2d2d2d] text-gray-400 text-[10px] px-2 py-0.5 rounded">고1 프로그래밍</span>
+      </div>
+
+      <div class="flex-1 overflow-y-auto p-3.5 space-y-3.5">
+        <!-- 문제 제목 및 내용 -->
+        <div class="bg-[#1e1e1e] p-3.5 rounded-lg border border-[#383838] shadow-inner">
+          <h1 id="problem-title" class="text-sm font-bold text-white mb-2 flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
+            학급 분리수거 포인트 적립 프로그램
+          </h1>
+          <p id="problem-desc" class="text-xs text-gray-300 leading-relaxed font-sans whitespace-pre-line"></p>
+        </div>
+
+        <!-- 입출력 예시 영역 -->
+        <div class="bg-[#1e1e1e] p-3.5 rounded-lg border border-[#383838] shadow-inner">
+          <h2 class="text-xs font-bold text-gray-200 mb-2 flex items-center gap-1.5">
+            <i class="ph-bold ph-terminal-window text-gray-400"></i>
+            실행 화면 예시
+          </h2>
+          <div class="bg-[#141414] p-2.5 rounded border border-[#3c3c3c] text-[11px] font-code leading-relaxed overflow-x-auto shadow-inner">
+            <div class="text-amber-300">품목을 입력하세요 [종이팩, 멸균팩, 종료]: <span class="text-white">종이팩</span></div>
+            <div class="text-amber-300">품목을 입력하세요 [종이팩, 멸균팩, 종료]: <span class="text-white">멸균팩</span></div>
+            <div class="text-amber-300">품목을 입력하세요 [종이팩, 멸균팩, 종료]: <span class="text-white">종료</span></div>
+            <div class="text-green-400 mt-1.5">총 누적 포인트는 30 점입니다.</div>
+          </div>
+        </div>
+
+        <!-- 알고리즘 가이드 영역 -->
+        <div class="bg-[#1e1e1e] p-3.5 rounded-lg border border-[#383838] shadow-inner">
+          <h2 class="text-xs font-bold text-gray-200 mb-2 flex items-center gap-1">
+            <i class="ph-fill ph-list-numbers text-emerald-400 text-sm"></i>
+            해결 알고리즘
+          </h2>
+          <ol class="list-decimal list-inside text-[11px] text-gray-300 space-y-1.5 leading-relaxed">
+            <li>총 포인트를 저장할 변수 <code class="text-amber-200 bg-[#2d2d2d] px-1 rounded">total_points</code>를 0으로 초기화합니다.</li>
+            <li>무한 반복문을 시작합니다.</li>
+            <li>입력 함수와 함께 <code class="text-amber-200 bg-[#2d2d2d] px-1 rounded">"품목을 입력하세요 [종이팩, 멸균팩, 종료]: "</code>라는 메시지와 함께 문자열을 입력받습니다.</li>
+            <li>만약 입력받은 값이 "종료"이면, 현재까지 누적된 <code class="text-amber-200 bg-[#2d2d2d] px-1 rounded">total_points</code>를 출력하고 반복문을 종료합니다.</li>
+            <li>만약 입력받은 값이 "종이팩"이면 <code class="text-amber-200 bg-[#2d2d2d] px-1 rounded">total_points</code>에 10을 더합니다.</li>
+            <li>만약 입력받은 값이 "멸균팩"이면 <code class="text-amber-200 bg-[#2d2d2d] px-1 rounded">total_points</code>에 20을 더합니다.</li>
+            <li>그 외의 값이 입력되면 "잘못된 입력입니다."를 출력합니다.</li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- 중앙: Monaco Code Editor + 실행 콘솔 터미널 -->
+    <section class="flex-1 flex flex-col bg-[#1e1e1e] overflow-hidden min-w-[350px]">
+      
+      <!-- 에디터 탭 및 액션 툴바 -->
+      <div class="bg-[#2d2d2d] h-9 flex items-center justify-between px-3 border-b border-[#3c3c3c] shrink-0">
+        <div class="flex items-center bg-[#1e1e1e] px-3.5 py-1.5 border-t-2 border-blue-500 text-xs text-gray-200 font-medium select-none">
+          <span class="text-yellow-400 mr-2 font-mono font-bold">Py</span>
+          <span>main.py</span>
+        </div>
+
+        <div class="flex items-center space-x-2">
+          <button onclick="resetEditorCodePrompt()" class="flex items-center gap-1 bg-[#3a3d41] hover:bg-[#4a4d52] text-gray-300 text-xs px-2.5 py-1 rounded transition">
+            <i class="ph ph-arrow-counter-clockwise"></i>
+            <span>초기화</span>
+          </button>
+          <button id="run-btn" onclick="toggleRunStop()" class="flex items-center gap-1.5 bg-[#2ea043] hover:bg-[#238636] active:scale-95 text-white text-xs font-semibold px-3.5 py-1 rounded transition shadow">
+            <i class="ph-bold ph-play"></i>
+            <span>코드 실행</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Monaco Editor 마운트 영역 -->
+      <div id="editor-container" class="flex-1 w-full relative overflow-hidden bg-[#1e1e1e]">
+        <!-- Monaco 로딩 중 대체용 에디터 -->
+        <div id="fallback-editor-wrapper" class="absolute inset-0 flex flex-col z-0">
+          <div class="flex-1 flex overflow-hidden">
+            <div id="fallback-linenumbers" class="w-12 bg-[#1e1e1e] border-r border-[#2d2d2d] py-3 text-right pr-3 text-xs font-code text-gray-600 select-none leading-relaxed">
+              1<br>2<br>3<br>4<br>5<br>6<br>7<br>8<br>9<br>10
+            </div>
+            <textarea id="fallback-code-input" spellcheck="false" class="flex-1 bg-[#1e1e1e] text-[#d4d4d4] p-3 font-code text-sm leading-relaxed outline-none resize-none overflow-y-auto" placeholder="파이썬 코드를 작성하세요..."></textarea>
+          </div>
+        </div>
+        <!-- Monaco Editor 마운트 타겟 -->
+        <div id="monaco-mount-point" class="absolute inset-0 z-10 hidden"></div>
+      </div>
+
+      <!-- VS Code 통합 터미널 영역 (h-64: 256px) -->
+      <div class="h-64 bg-[#181818] border-t border-[#3c3c3c] flex flex-col shrink-0">
+        <div class="bg-[#252526] px-4 py-1.5 text-xs font-semibold text-gray-400 flex justify-between items-center border-b border-[#333333]">
+          <div class="flex items-center gap-2">
+            <i class="ph-bold ph-terminal text-sm text-green-400"></i>
+            <span class="text-gray-200">터미널 콘솔</span>
+            <span id="terminal-status" class="text-[10px] bg-[#333] text-gray-400 px-2 py-0.5 rounded ml-1 font-normal">대기 중</span>
+          </div>
+          <button onclick="clearConsoleOutput()" class="text-gray-400 hover:text-white text-[11px] flex items-center gap-1 transition">
+            <i class="ph ph-trash"></i> 콘솔 지우기
+          </button>
+        </div>
+        
+        <!-- 대화형 출력 및 인라인 입력 화면 -->
+        <div id="terminal-stdout" class="flex-1 p-3 font-code text-xs text-green-400 overflow-y-auto whitespace-pre-wrap select-text leading-relaxed flex flex-col">
+          <div class="text-gray-500 italic">파이썬 런타임 준비 중...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 우측: AI 프로그래밍 튜터 챗봇 패널 -->
+    <aside id="ai-chat-panel" class="w-80 lg:w-88 bg-[#1f1f23] border-l border-[#3c3c3c] flex flex-col overflow-hidden shrink-0 transition-all duration-200">
+      <div class="bg-[#25252b] px-3.5 py-2 border-b border-[#3c3c3c] flex items-center justify-between shrink-0">
+        <div class="flex items-center gap-2">
+          <div class="w-5 h-5 rounded bg-purple-600/30 text-purple-400 flex items-center justify-center text-xs">
+            <i class="ph-fill ph-robot"></i>
+          </div>
+          <div>
+            <span class="text-xs font-bold text-white">AI 정보 튜터</span>
+            <span id="ai-panel-count-badge" class="text-[10px] text-purple-400 font-mono ml-1.5 bg-purple-950/60 border border-purple-800/40 px-1.5 py-0.5 rounded transition-colors">남은 횟수: 3/3</span>
+          </div>
+        </div>
+        <div class="flex items-center space-x-1">
+          <button onclick="clearAiChat()" title="대화창 초기화" class="text-gray-400 hover:text-white text-xs p-1 rounded hover:bg-[#333] transition">
+            <i class="ph ph-trash"></i>
+          </button>
+          <button onclick="toggleAiChatPanel()" title="패널 닫기" class="text-gray-400 hover:text-white text-sm p-1 rounded hover:bg-[#333] transition">
+            <i class="ph ph-caret-right"></i>
+          </button>
+        </div>
+      </div>
+
+      <!-- 실시간 대화창 메시지 컨테이너 -->
+      <div id="ai-chat-messages" class="flex-1 overflow-y-auto p-3 space-y-3 text-xs">
+        <div class="flex gap-2">
+          <div class="w-6 h-6 rounded-full bg-purple-600/30 text-purple-300 border border-purple-500/40 flex items-center justify-center shrink-0 text-xs">
+            <i class="ph-fill ph-robot"></i>
+          </div>
+          <div class="flex-1 bg-[#25252d] border border-[#383846] p-2.5 rounded-lg rounded-tl-none text-gray-200 leading-relaxed space-y-1.5 shadow-sm">
+            <div class="font-semibold text-purple-300 flex items-center justify-between text-[11px]">
+              <span>AI 정보 보조교사</span>
+              <span class="text-gray-500 text-[10px]">수업 지원</span>
+            </div>
+            <p>안녕하세요! 여러분의 파이썬 실습을 돕는 <b>AI 보조교사</b>입니다. 🧑‍🏫</p>
+            <p class="text-gray-400 text-[11px]">
+              수행평가 중 막히는 부분이 있다면 질문해 주세요. 단, 정답 코드를 직접 알려주지는 않으며 스스로 생각할 수 있도록 힌트만 제공합니다. <b>(최대 3회 질문 가능)</b>
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 챗봇 입력창 영역 -->
+      <div class="p-2.5 bg-[#25252b] border-t border-[#3c3c3c] shrink-0">
+        <div class="flex items-end gap-1.5 bg-[#18181c] border border-[#383842] focus-within:border-purple-500 rounded-lg p-1.5 transition">
+          <textarea id="ai-chat-input" rows="2" placeholder="코드에 대해 질문하세요... (Enter로 전송, 총 3회 제한)" class="flex-1 bg-transparent text-gray-200 text-xs outline-none resize-none px-1 leading-relaxed placeholder:text-gray-600"></textarea>
+          <button id="ai-chat-send-btn" onclick="handleAiChatSubmit()" class="p-1.5 bg-purple-600 hover:bg-purple-500 active:scale-95 text-white rounded-md transition shadow shrink-0 flex items-center justify-center">
+            <i class="ph-bold ph-paper-plane-right text-xs"></i>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+  </main>
+
+  <!-- 교사용 문제 출제 및 힌트 수정 모달 -->
+  <div id="teacher-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
+    <div class="bg-[#252526] w-full max-w-2xl rounded-xl border border-[#454545] p-5 shadow-2xl flex flex-col max-h-[90vh]">
+      <div class="flex justify-between items-center pb-3 border-b border-[#3c3c3c]">
+        <div class="flex items-center gap-2 text-white font-bold text-sm">
+          <i class="ph-bold ph-pencil-simple text-blue-400 text-lg"></i>
+          <span>실습 과제 및 단계별 힌트 설정 (선생님 모드)</span>
+        </div>
+        <button onclick="closeTeacherModal()" class="text-gray-400 hover:text-white text-lg">
+          <i class="ph-bold ph-x"></i>
+        </button>
+      </div>
+
+      <div class="overflow-y-auto space-y-4 py-4 flex-1 text-xs">
+        <div>
+          <label class="block text-gray-300 font-semibold mb-1">과제 제목</label>
+          <input type="text" id="edit-title" class="w-full bg-[#1e1e1e] border border-[#3e3e42] rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 font-sans">
+        </div>
+
+        <div>
+          <label class="block text-gray-300 font-semibold mb-1">문제 설명 및 입출력 조건</label>
+          <textarea id="edit-desc" rows="4" class="w-full bg-[#1e1e1e] border border-[#3e3e42] rounded px-3 py-2 text-white focus:outline-none focus:border-blue-500 font-sans leading-relaxed"></textarea>
+        </div>
+
+        <div>
+          <label class="block text-gray-300 font-semibold mb-1">학생에게 제공할 기본 템플릿 코드</label>
+          <textarea id="edit-starter-code" rows="7" class="w-full bg-[#1e1e1e] border border-[#3e3e42] rounded px-3 py-2 text-amber-200 font-code focus:outline-none focus:border-blue-500 text-[11px]"></textarea>
+        </div>
+
+        <!-- 구글 스프레드시트 연동 설정 구역 -->
+        <div class="pt-3 border-t border-[#3c3c3c]">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-emerald-400 font-bold flex items-center gap-1.5">
+              <i class="ph-fill ph-table text-sm"></i> 구글 스프레드시트 제출 연동 설정
+            </span>
+            <button type="button" onclick="toggleAppsScriptGuide()" class="text-[11px] text-blue-400 hover:underline flex items-center gap-1">
+              <i class="ph ph-question"></i> 연동 방법 및 스크립트 코드 보기
+            </button>
+          </div>
+
+          <div>
+            <label class="block text-gray-400 text-[11px] mb-1">Google Apps Script 배포 웹앱 URL (doPost)</label>
+            <div class="flex gap-2">
+              <input type="url" id="edit-sheet-url" placeholder="https://script.google.com/macros/s/.../exec" class="flex-1 bg-[#1e1e1e] border border-[#3e3e42] rounded px-3 py-2 text-white font-mono text-xs focus:outline-none focus:border-emerald-500">
+              <button type="button" onclick="testSheetConnection()" class="px-3 py-1.5 bg-[#2d3748] hover:bg-[#3b4759] text-gray-200 rounded text-xs transition shrink-0">
+                연결 테스트
+              </button>
+            </div>
+          </div>
+
+          <div id="apps-script-guide" class="hidden mt-3 p-3 bg-[#1a202c] border border-emerald-500/30 rounded-lg text-gray-300 space-y-2">
+            <div class="flex justify-between items-center text-emerald-300 font-semibold text-xs">
+              <span>구글 스프레드시트 Apps Script 코드</span>
+              <button type="button" onclick="copyAppsScriptCode()" class="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded text-[11px] flex items-center gap-1 transition">
+                <i class="ph ph-copy"></i> 코드 복사
+              </button>
+            </div>
+            <p class="text-[11px] text-gray-400 leading-normal">
+              1. 구글 스프레드시트 생성 &gt; [확장 프로그램] &gt; [Apps Script]<br>
+              2. 아래 코드를 붙여넣고 [배포] &gt; [새 배포] &gt; 유형: [웹 앱]<br>
+              3. 액세스 권한을 <b>'모든 사용자(Anyone)'</b>로 선택 후 배포된 웹앱 URL을 위에 붙여넣기
+            </p>
+            <pre id="apps-script-code-block" class="bg-[#10141d] text-emerald-400 p-2.5 rounded font-mono text-[11px] overflow-x-auto select-all leading-relaxed">function doPost(e) {
+  try {
+    var data = JSON.parse(e.postData.contents);
+
+    // 1. AI 튜터 요청 처리
+    if (data.action === "ai_tutor") {
+      var aiReply = callGeminiWithFallback(data.systemPrompt, data.promptPayload);
+      return ContentService.createTextOutput(JSON.stringify({ status: "success", reply: aiReply }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    // 2. 학생 과제 제출 처리
+    if (data.action === "submit_assignment" || data.studentId) {
+      var sheet = SpreadsheetApp.getActiveSpreadsheet().getActiveSheet();
+      if (sheet.getLastRow() === 0) {
+        sheet.appendRow(["제출일시", "학번", "이름", "과제명", "AI질문수", "제출코드"]);
+      }
+      sheet.appendRow([
+        data.timestamp,
+        data.studentId,
+        data.studentName,
+        data.problemTitle,
+        data.aiQuestions || 0,
+        data.code
+      ]);
+      return ContentService.createTextOutput(JSON.stringify({ status: "success" }))
+        .setMimeType(ContentService.MimeType.JSON);
+    }
+
+    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: "알 수 없는 요청입니다." }))
+      .setMimeType(ContentService.MimeType.JSON);
+
+  } catch (err) {
+    return ContentService.createTextOutput(JSON.stringify({ status: "error", message: err.toString() }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}
+
+// 구글 서버 과부하(503 High demand) 자동 우회 호출 함수
+function callGeminiWithFallback(systemPrompt, userPrompt) {
+  var apiKey = PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY");
+  if (!apiKey) {
+    throw new Error("스프레드시트에 GEMINI_API_KEY가 설정되지 않았습니다.");
+  }
+
+  // 1순위: 가장 가볍고 트래픽 여유로운 flash-lite
+  // 2, 3순위: 만약 1순위가 붐빌 때 자동 우회할 예비 모델들
+  var candidateModels = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+    "gemini-3.8-flash"
+  ];
+
+  var lastError = "";
+
+  for (var m = 0; m < candidateModels.length; m++) {
+    var modelName = candidateModels[m];
+    var url = "https://generativelanguage.googleapis.com/v1beta/models/" + modelName + ":generateContent?key=" + apiKey;
+
+    var payload = {
+      contents: [{ parts: [{ text: userPrompt }] }],
+      systemInstruction: { parts: [{ text: systemPrompt }] }
+    };
+
+    var options = {
+      method: "post",
+      contentType: "application/json",
+      payload: JSON.stringify(payload),
+      muteHttpExceptions: true
+    };
+
+    try {
+      var response = UrlFetchApp.fetch(url, options);
+      var code = response.getResponseCode();
+      var responseText = response.getContentText();
+
+      if (code === 200) {
+        var resJson = JSON.parse(responseText);
+        if (resJson.candidates && resJson.candidates[0].content.parts[0].text) {
+          return resJson.candidates[0].content.parts[0].text;
+        }
+      }
+
+      // 503(High Demand) 또는 429(Too Many Requests) 발생 시 다음 후보 모델로 즉시 우회
+      lastError = "모델 " + modelName + " 응답(" + code + "): " + responseText;
+      Utilities.sleep(500); // 0.5초 살짝 대기 후 다음 모델 시도
+      continue;
+
+    } catch (fetchErr) {
+      lastError = fetchErr.toString();
+      continue;
+    }
+  }
+
+  throw new Error("모든 AI 모델 서버가 일시적으로 포화 상태입니다. 잠시 후 다시 시도해 주세요. (" + lastError + ")");
+}</pre>
+          </div>
+        </div>
+
+        <!-- 교사 보안 및 관리자 설정 섹션 -->
+        <div class="pt-3 border-t border-[#3c3c3c]">
+          <span class="block text-blue-400 font-bold mb-2.5 flex items-center gap-1.5">
+            <i class="ph-bold ph-shield-check text-sm"></i> 교사 보안 및 접근 제한 설정
+          </span>
+          <div class="bg-[#1e1e1e] p-3 rounded-lg border border-[#383838] space-y-3">
+            <div class="flex items-center justify-between">
+              <div>
+                <label class="block text-gray-200 font-semibold mb-0.5">교사 인증 PIN 번호 변경</label>
+                <span class="text-gray-500 text-[11px]">문제 출제 창 진입 시 요구되는 4자리 이상 비밀번호</span>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <input type="password" id="edit-teacher-pin" maxlength="12" placeholder="새 PIN 입력" class="w-32 bg-[#2d2d2d] border border-[#444] rounded px-2.5 py-1 text-white font-mono text-center focus:outline-none focus:border-blue-500">
+                <button type="button" onclick="updateTeacherPinFromModal()" class="px-2.5 py-1 bg-[#2b4c7e] hover:bg-[#3863a3] text-blue-200 rounded text-xs transition">
+                  변경
+                </button>
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-2 border-t border-[#2a2a2a]">
+              <div>
+                <span class="block text-gray-200 font-semibold mb-0.5">학생 화면에서 교사 버튼 숨기기 (스텔스 모드)</span>
+                <span class="text-gray-500 text-[11px]">상단 버튼을 감추고 단축키 <kbd class="px-1.5 py-0.5 bg-[#2d2d2d] rounded text-amber-300 font-mono">Alt + Shift + T</kbd> 또는 좌측 상단 <b>[정보 실습실] 3회 연속 클릭</b>으로 진입합니다.</span>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input type="checkbox" id="toggle-hide-btn" onchange="toggleTeacherBtnVisibility(this.checked)" checked class="sr-only peer">
+                <div class="w-9 h-5 bg-[#3a3d41] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-blue-600"></div>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-[#3c3c3c] flex justify-end space-x-2">
+        <button onclick="closeTeacherModal()" class="px-4 py-2 bg-[#3a3d41] hover:bg-[#4a4d52] rounded text-white font-medium transition">취소</button>
+        <button onclick="saveTeacherProblem()" class="px-4 py-2 bg-[#0e639c] hover:bg-[#1177bb] rounded text-white font-semibold transition flex items-center gap-1">
+          <i class="ph-bold ph-check"></i>
+          <span>수업에 즉시 반영하기</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 과제 제출 확인 및 실행 모달 -->
+  <div id="submit-modal" class="fixed inset-0 bg-black/75 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
+    <div class="bg-[#252526] w-full max-w-xl rounded-xl border border-[#454545] p-5 shadow-2xl flex flex-col max-h-[85vh]">
+      <div class="flex justify-between items-center pb-3 border-b border-[#3c3c3c]">
+        <div class="flex items-center gap-2 text-white font-bold text-sm">
+          <i class="ph-bold ph-paper-plane-tilt text-indigo-400 text-lg"></i>
+          <span>과제 제출 확인</span>
+        </div>
+        <button onclick="closeSubmitModal()" class="text-gray-400 hover:text-white text-base">
+          <i class="ph ph-x"></i>
+        </button>
+      </div>
+
+      <div class="overflow-y-auto space-y-3.5 py-3 text-xs flex-1">
+        <div class="bg-[#1e1e1e] p-3 rounded-lg border border-[#383838] flex items-center justify-between">
+          <div class="space-y-1">
+            <div class="text-gray-400 text-[11px]">제출 학생:</div>
+            <div class="text-white font-bold text-sm flex items-center gap-2">
+              <span id="submit-modal-student-tag" class="text-blue-400">1101 홍길동</span>
+            </div>
+          </div>
+          <div class="text-right space-y-1">
+            <div class="text-gray-400 text-[11px]">AI 튜터 사용 내역:</div>
+            <div class="text-purple-400 font-bold text-xs">
+              <span id="submit-modal-ai-summary">질문 0회 사용</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <span class="text-gray-300 font-semibold block mb-1">과제명:</span>
+          <div id="submit-modal-problem-title" class="bg-[#1a1a1a] p-2 rounded text-gray-300 border border-[#333] font-medium"></div>
+        </div>
+
+        <div>
+          <span class="text-gray-300 font-semibold block mb-1">제출될 파이썬 코드 미리보기:</span>
+          <pre id="submit-modal-code-preview" class="bg-[#141414] text-green-300 p-3 rounded-lg font-code text-xs max-h-48 overflow-y-auto border border-[#383838] whitespace-pre-wrap"></pre>
+        </div>
+
+        <div id="submit-guide-note" class="text-[11px] text-gray-400 flex items-start gap-1.5 bg-blue-950/30 border border-blue-800/40 p-2.5 rounded">
+          <i class="ph ph-info text-blue-400 text-sm shrink-0 mt-0.5"></i>
+          <span>[선생님께 제출하기]를 클릭하면 선생님의 구글 스프레드시트로 학생 정보와 소스 코드가 안전하게 자동 전송됩니다.</span>
+        </div>
+      </div>
+
+      <div class="pt-3 border-t border-[#3c3c3c] flex justify-end space-x-2">
+        <button onclick="closeSubmitModal()" class="px-4 py-2 bg-[#3a3d41] hover:bg-[#4a4d52] rounded text-white text-xs font-medium transition">취소</button>
+        <button id="submit-confirm-btn" onclick="submitCodeToGoogleSheet()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white text-xs font-semibold rounded transition flex items-center gap-1.5 shadow">
+          <i class="ph-bold ph-check"></i>
+          <span>선생님께 제출하기</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 확인 대화상자 (줄바꿈 pre-line 반영) -->
+  <div id="confirm-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
+    <div class="bg-[#252526] w-full max-w-sm rounded-xl border border-[#454545] p-5 shadow-2xl">
+      <h3 id="confirm-title" class="text-sm font-bold text-white mb-2">확인</h3>
+      <p id="confirm-msg" class="text-xs text-gray-300 mb-5 leading-relaxed whitespace-pre-line"></p>
+      <div class="flex justify-end space-x-2">
+        <button id="confirm-cancel-btn" class="px-3.5 py-1.5 text-xs bg-[#3a3d41] hover:bg-[#4a4d52] text-gray-200 rounded transition font-medium">취소</button>
+        <button id="confirm-ok-btn" class="px-3.5 py-1.5 text-xs bg-[#0e639c] hover:bg-[#1177bb] text-white rounded transition font-semibold">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 교사 인증 전용 PIN 입력 모달 -->
+  <div id="teacher-pin-modal" class="fixed inset-0 bg-black/80 backdrop-blur-sm hidden flex items-center justify-center p-4 z-50">
+    <div class="bg-[#252526] w-full max-w-xs rounded-xl border border-[#454545] p-5 shadow-2xl text-center">
+      <div class="w-10 h-10 rounded-full bg-blue-500/20 text-blue-400 mx-auto flex items-center justify-center mb-3 border border-blue-500/30">
+        <i class="ph-bold ph-lock-key text-xl"></i>
+      </div>
+      <h3 class="text-sm font-bold text-white mb-1">교사 관리자 인증</h3>
+      <p class="text-gray-400 text-[11px] mb-4">선생님 전용 PIN 번호를 입력해주세요.<br><span class="text-gray-500">(초기 기본 비밀번호: 1234)</span></p>
+
+      <form onsubmit="event.preventDefault(); verifyTeacherPin();" class="space-y-3">
+        <div class="relative">
+          <input type="password" id="input-teacher-pin" maxlength="12" placeholder="••••" autocomplete="off" class="w-full bg-[#181818] border border-[#3e3e42] rounded-lg py-2.5 px-3 text-center text-white text-lg tracking-[0.3em] font-mono focus:outline-none focus:border-blue-500">
+        </div>
+        <p id="pin-error-msg" class="text-red-400 text-[11px] min-h-[16px] hidden"></p>
+
+        <div class="flex space-x-2 pt-2">
+          <button type="button" onclick="closeTeacherPinModal()" class="flex-1 py-2 text-xs bg-[#3a3d41] hover:bg-[#4a4d52] text-gray-200 rounded-lg font-medium transition">
+            취소
+          </button>
+          <button type="submit" class="flex-1 py-2 text-xs bg-blue-600 hover:bg-blue-500 text-white rounded-lg font-semibold transition flex items-center justify-center gap-1">
+            <i class="ph-bold ph-key"></i>
+            <span>확인</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 알림 토스트 (alert 대체용 커스텀 UI) -->
+  <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col space-y-2 pointer-events-none"></div>
+
+  <!-- 화면 이탈(부정행위) 경고 모달 -->
+  <div id="cheat-warning-modal" class="fixed inset-0 bg-black/95 flex flex-col items-center justify-center z-[300] p-4 backdrop-blur-md hidden">
+    <div class="bg-[#1e1e1e] w-full max-w-sm rounded-2xl border border-red-500/50 p-8 shadow-2xl flex flex-col items-center text-center">
+      <div class="w-16 h-16 bg-red-500/10 text-red-400 rounded-full flex items-center justify-center mb-5 border border-red-500/20 animate-pulse">
+        <i class="ph-fill ph-warning-octagon text-4xl"></i>
+      </div>
+      <h3 id="cheat-warning-title" class="text-xl font-bold text-white mb-3 tracking-tight">⚠️ 화면 이탈 감지</h3>
+      <p id="cheat-warning-msg" class="text-gray-300 text-sm mb-6 leading-relaxed"></p>
+      <button id="cheat-warning-btn" class="w-full bg-red-600 hover:bg-red-500 active:scale-95 text-white font-bold py-2.5 rounded-lg transition shadow-lg flex items-center justify-center gap-2">
+        평가로 돌아가기
+      </button>
+    </div>
+  </div>
+
+  <script>
+    // 교사 보안 상태 관리 (기본값 숨김)
+    let teacherSecurity = {
+      pin: "1234",
+      isButtonHidden: true
+    };
+
+    const MAX_AI_QUESTIONS = 3;
+    let aiQuestionsCount = 0;
+    let isAiGenerating = false;
+
+    // 애플리케이션 상태 관리
+    let problemState = {
+      title: "학급 분리수거 포인트 적립 프로그램",
+      desc: "학급에서 종이팩과 멸균팩을 분리수거할 때마다 포인트를 기록하는 프로그램을 작성하려고 합니다.\n'종이팩'을 입력하면 10점, '멸균팩'을 입력하면 20점이 적립되며, '종료'를 입력하면 지금까지 누적된 총 포인트를 출력하고 프로그램이 끝납니다.",
+      starterCode: `# 분리수거 포인트 적립 프로그램\n`,
+      googleSheetUrl: "https://script.google.com/macros/s/AKfycbxqEERJtEjA0BNnQUKAOLLah-KPj5ZWe5kHorzGDZyyCybSQRzKeCl8o9ByaDpJu2R3/exec"
+    };
+
+    let studentProfile = {
+      id: "",
+      name: ""
+    };
+
+    let pyodideInstance = null;
+    let monacoEditor = null;
+    let isPythonRunning = false;
+    let activeInputResolve = null;
+    let activeInputReject = null;
+
+    // 부정행위(화면 이탈) 방지 상태 관리
+    let isAssessmentActive = false;
+    let leaveCount = 0;
+    const MAX_LEAVE_COUNT = 3;
+    let leaveWarningTimeout = null;
+
+    function startAssessment() {
+      const idInput = document.getElementById('initial-student-id').value.trim();
+      const nameInput = document.getElementById('initial-student-name').value.trim();
+
+      if (!idInput || !nameInput) {
+        showNotification("학번과 이름을 모두 입력해야 시작할 수 있습니다.", "warning");
+        return;
+      }
+
+      studentProfile.id = idInput;
+      studentProfile.name = nameInput;
+      updateStudentBadgeUI();
+      
+      const screen = document.getElementById('initial-login-screen');
+      screen.classList.add('opacity-0', 'pointer-events-none');
+      setTimeout(() => {
+        screen.classList.add('hidden');
+      }, 300);
+
+      showNotification(`환영합니다! ${studentProfile.name} 학생, 수행평가를 시작하세요.`, "success");
+      
+      // 평가 시작 (화면 이탈 감지 활성화)
+      isAssessmentActive = true;
+    }
+
+    function updateAiCountUI() {
+      const panelAiBadge = document.getElementById('ai-panel-count-badge');
+      if (panelAiBadge) {
+        const remaining = MAX_AI_QUESTIONS - aiQuestionsCount;
+        panelAiBadge.innerText = `남은 횟수: ${remaining}/${MAX_AI_QUESTIONS}`;
+        
+        if (remaining <= 0) {
+          panelAiBadge.classList.replace('text-purple-400', 'text-red-400');
+          panelAiBadge.classList.replace('border-purple-800/40', 'border-red-800/40');
+          panelAiBadge.classList.replace('bg-purple-950/60', 'bg-red-950/60');
+        } else {
+          panelAiBadge.classList.replace('text-red-400', 'text-purple-400');
+          panelAiBadge.classList.replace('border-red-800/40', 'border-purple-800/40');
+          panelAiBadge.classList.replace('bg-red-950/60', 'bg-purple-950/60');
+        }
+      }
+    }
+
+    function updateStudentBadgeUI() {
+      const badge = document.getElementById('student-display-badge');
+      if (studentProfile.id && studentProfile.name) {
+        badge.innerText = `${studentProfile.id} ${studentProfile.name}`;
+        badge.className = "text-blue-300 font-semibold";
+      } else {
+        badge.innerText = "학번/이름 설정";
+        badge.className = "text-gray-300";
+      }
+    }
+
+    function openSubmitModal() {
+      if (!studentProfile.id || !studentProfile.name) {
+        showNotification("과제 제출을 위해 먼저 학번과 이름을 입력해주세요.", "info");
+        return;
+      }
+
+      const code = getEditorCode();
+      if (!code || !code.trim()) {
+        showNotification("제출할 코드가 비어 있습니다.", "warning");
+        return;
+      }
+
+      document.getElementById('submit-modal-student-tag').innerText = `${studentProfile.id} ${studentProfile.name}`;
+      document.getElementById('submit-modal-ai-summary').innerText = `질문 ${aiQuestionsCount}회 사용`;
+      document.getElementById('submit-modal-problem-title').innerText = problemState.title;
+      document.getElementById('submit-modal-code-preview').innerText = code;
+
+      const noteEl = document.getElementById('submit-guide-note');
+      if (!problemState.googleSheetUrl) {
+        noteEl.innerHTML = `
+          <i class="ph ph-warning text-amber-400 text-sm shrink-0 mt-0.5"></i>
+          <span>선생님 구글 스프레드시트 연동 URL이 아직 등록되지 않았습니다. (테스트 제출 시 시뮬레이션 처리됩니다)</span>
+        `;
+        noteEl.className = "text-[11px] text-amber-300 flex items-start gap-1.5 bg-amber-950/30 border border-amber-800/40 p-2.5 rounded";
+      } else {
+        noteEl.innerHTML = `
+          <i class="ph ph-info text-blue-400 text-sm shrink-0 mt-0.5"></i>
+          <span>[선생님께 제출하기]를 클릭하면 선생님의 구글 스프레드시트로 학생 정보와 소스 코드가 안전하게 자동 전송됩니다.</span>
+        `;
+        noteEl.className = "text-[11px] text-gray-400 flex items-start gap-1.5 bg-blue-950/30 border border-blue-800/40 p-2.5 rounded";
+      }
+
+      document.getElementById('submit-modal').classList.remove('hidden');
+    }
+
+    function closeSubmitModal() {
+      document.getElementById('submit-modal').classList.add('hidden');
+    }
+
+    function showCompletionScreen(isForced = false) {
+      document.getElementById('completion-student-name').innerText = studentProfile.name;
+      const compScreen = document.getElementById('completion-screen');
+      
+      if (isForced) {
+        compScreen.querySelector('h1').innerText = "부정행위 감지 - 강제 제출 완료";
+        compScreen.querySelector('h1').classList.replace("text-white", "text-red-400");
+        
+        const iconDiv = compScreen.querySelector('.w-20');
+        if (iconDiv) {
+          iconDiv.classList.replace("bg-green-500/10", "bg-red-500/10");
+          iconDiv.classList.replace("text-green-400", "text-red-400");
+          iconDiv.classList.replace("border-green-500/20", "border-red-500/20");
+          iconDiv.innerHTML = `<i class="ph-bold ph-warning-octagon text-5xl"></i>`;
+        }
+      }
+      
+      compScreen.classList.remove('hidden');
+    }
+
+    async function submitCodeToGoogleSheet(isForced = false) {
+      const code = getEditorCode();
+
+      const payload = {
+        action: "submit_assignment",
+        timestamp: new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }),
+        studentId: studentProfile.id,
+        studentName: studentProfile.name,
+        problemTitle: problemState.title,
+        aiQuestions: aiQuestionsCount,
+        code: code
+      };
+
+      const submitBtn = document.getElementById('submit-confirm-btn');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.innerHTML = `<i class="ph-bold ph-spinner animate-spin"></i><span>제출 중...</span>`;
+      }
+
+      try {
+        if (!problemState.googleSheetUrl) {
+          await new Promise(resolve => setTimeout(resolve, 600));
+          closeSubmitModal();
+          showCompletionScreen(isForced);
+          return;
+        }
+
+        await fetch(problemState.googleSheetUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        });
+
+        closeSubmitModal();
+        showCompletionScreen(isForced);
+      } catch (err) {
+        showNotification(`제출 전송 중 오류가 발생했습니다: ${err.message}`, "error");
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.innerHTML = `<i class="ph-bold ph-check"></i><span>선생님께 제출하기</span>`;
+        }
+      } finally {
+        isAssessmentActive = false; // 제출이 완료되면 화면 이탈 감지 해제
+      }
+    }
+
+    window.requestInteractiveTerminalInput = function(promptText) {
+      return new Promise((resolve, reject) => {
+        activeInputResolve = resolve;
+        activeInputReject = reject;
+        const terminal = document.getElementById('terminal-stdout');
+        const statusBadge = document.getElementById('terminal-status');
+        
+        if (statusBadge) {
+          statusBadge.innerText = "키보드 입력 대기 중...";
+          statusBadge.className = "text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/40 px-2 py-0.5 rounded ml-1 animate-pulse";
+        }
+
+        const inputRow = document.createElement('div');
+        inputRow.id = "active-input-row";
+        inputRow.className = "my-1.5 p-2 bg-[#252526] border border-blue-500/70 rounded-md flex items-center gap-2 shadow-lg shrink-0";
+
+        const label = document.createElement('span');
+        label.className = "text-amber-300 font-code shrink-0 select-none text-xs font-semibold";
+        label.innerText = promptText || "입력 > ";
+
+        const inputField = document.createElement('input');
+        inputField.type = "text";
+        inputField.className = "flex-1 bg-[#141414] text-white px-2.5 py-1 text-xs font-code rounded border border-[#3e3e42] focus:outline-none focus:border-blue-400 placeholder:text-gray-600";
+        inputField.placeholder = "값을 입력하고 Enter를 누르세요...";
+
+        const submitBtn = document.createElement('button');
+        submitBtn.type = "button";
+        submitBtn.className = "bg-blue-600 hover:bg-blue-500 active:scale-95 text-white text-xs px-2.5 py-1 rounded font-medium shrink-0 transition flex items-center gap-1";
+        submitBtn.innerHTML = `<span>입력</span><kbd class="text-[10px] opacity-80 bg-blue-700 px-1 rounded">↵</kbd>`;
+
+        inputRow.appendChild(label);
+        inputRow.appendChild(inputField);
+        inputRow.appendChild(submitBtn);
+        terminal.appendChild(inputRow);
+        terminal.scrollTop = terminal.scrollHeight;
+
+        const completeInput = () => {
+          const value = inputField.value;
+          inputRow.remove();
+          appendTerminalLog(`${promptText}${value}`, 'stdout');
+
+          if (statusBadge) {
+            statusBadge.innerText = "실행 중...";
+            statusBadge.className = "text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2 py-0.5 rounded ml-1";
+          }
+
+          activeInputResolve = null;
+          activeInputReject = null;
+          resolve(value);
+        };
+
+        submitBtn.onclick = completeInput;
+        inputField.onkeydown = (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            completeInput();
+          }
+        };
+
+        setTimeout(() => inputField.focus(), 60);
+      });
+    };
+
+    function toggleRunStop() {
+      if (isPythonRunning) {
+        stopPythonExecution();
+      } else {
+        executePythonCode();
+      }
+    }
+
+    function stopPythonExecution() {
+      if (!isPythonRunning) return;
+      isPythonRunning = false; // 강제 중지 플래그 설정
+      
+      // 입력 대기 중인 경우 즉시 에러를 발생시켜 탈출
+      if (activeInputReject) {
+        activeInputReject(new Error("강제 중지됨"));
+        activeInputResolve = null;
+        activeInputReject = null;
+        
+        const inputRow = document.getElementById('active-input-row');
+        if (inputRow) inputRow.remove();
+      }
+      
+      updateRunButtonUI(false);
+    }
+
+    function updateRunButtonUI(running) {
+      const btn = document.getElementById('run-btn');
+      if (running) {
+        btn.className = "flex items-center gap-1.5 bg-red-600 hover:bg-red-500 active:scale-95 text-white text-xs font-semibold px-3.5 py-1 rounded transition shadow";
+        btn.innerHTML = `
+          <i class="ph-bold ph-stop"></i>
+          <span>실행 중지</span>
+        `;
+      } else {
+        btn.className = "flex items-center gap-1.5 bg-[#2ea043] hover:bg-[#238636] active:scale-95 text-white text-xs font-semibold px-3.5 py-1 rounded transition shadow";
+        btn.innerHTML = `
+          <i class="ph-bold ph-play"></i>
+          <span>코드 실행</span>
+        `;
+      }
+    }
+
+    window.checkPythonInterrupt = async function() {
+      // 0밀리초 대기하여 브라우저 이벤트 루프(버튼 클릭 등) 처리 기회 제공 (무한루프 브라우저 프리징 방지)
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (!isPythonRunning) {
+        throw new Error("강제 중지됨");
+      }
+    };
+
+    function getEditorCode() {
+      if (monacoEditor) {
+        return monacoEditor.getValue();
+      }
+      const fallback = document.getElementById('fallback-code-input');
+      return fallback ? fallback.value : problemState.starterCode;
+    }
+
+    function setEditorCode(codeText) {
+      if (monacoEditor) {
+        monacoEditor.setValue(codeText);
+      }
+      const fallback = document.getElementById('fallback-code-input');
+      if (fallback) {
+        fallback.value = codeText;
+        updateFallbackLineNumbers();
+      }
+    }
+
+    function updateFallbackLineNumbers() {
+      const fallback = document.getElementById('fallback-code-input');
+      const lineContainer = document.getElementById('fallback-linenumbers');
+      if (!fallback || !lineContainer) return;
+      const lineCount = Math.max((fallback.value.match(/\n/g) || []).length + 1, 10);
+      let linesStr = '';
+      for (let i = 1; i <= lineCount; i++) {
+        linesStr += i + '<br>';
+      }
+      lineContainer.innerHTML = linesStr;
+    }
+
+    function showNotification(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const toast = document.createElement('div');
+      
+      const colors = {
+        info: 'bg-[#252526] border-blue-500 text-white',
+        success: 'bg-[#1b4728] border-green-500 text-green-100',
+        warning: 'bg-[#5c3e08] border-amber-500 text-amber-100',
+        error: 'bg-[#5c1d1d] border-red-500 text-red-100'
+      };
+
+      toast.className = `border px-4 py-2.5 rounded-lg text-xs shadow-xl flex items-center space-x-2 transition-all duration-300 transform translate-y-2 pointer-events-auto ${colors[type] || colors.info}`;
+      toast.innerHTML = `<span>${message}</span>`;
+      container.appendChild(toast);
+
+      requestAnimationFrame(() => {
+        toast.classList.remove('translate-y-2');
+      });
+
+      setTimeout(() => {
+        toast.style.opacity = '0';
+        toast.style.transform = 'translateY(-10px)';
+        setTimeout(() => toast.remove(), 300);
+      }, 3000);
+    }
+
+    function openConfirmDialog(title, message, onConfirm) {
+      const modal = document.getElementById('confirm-modal');
+      const titleEl = document.getElementById('confirm-title');
+      const msgEl = document.getElementById('confirm-msg');
+      const okBtn = document.getElementById('confirm-ok-btn');
+      const cancelBtn = document.getElementById('confirm-cancel-btn');
+
+      titleEl.innerText = title;
+      msgEl.innerText = message;
+      modal.classList.remove('hidden');
+
+      const cleanup = () => {
+        modal.classList.add('hidden');
+        okBtn.onclick = null;
+        cancelBtn.onclick = null;
+      };
+
+      okBtn.onclick = () => {
+        cleanup();
+        onConfirm();
+      };
+      cancelBtn.onclick = () => cleanup();
+    }
+
+    window.MonacoEnvironment = {
+      getWorkerUrl: function () {
+        return `data:text/javascript;charset=utf-8,${encodeURIComponent('self.onmessage = function () {};')}`;
+      }
+    };
+
+    function initFallbackEditor() {
+      const fallback = document.getElementById('fallback-code-input');
+      if (!fallback) return;
+      fallback.value = problemState.starterCode;
+      updateFallbackLineNumbers();
+
+      fallback.addEventListener('input', updateFallbackLineNumbers);
+      fallback.addEventListener('scroll', () => {
+        const lineContainer = document.getElementById('fallback-linenumbers');
+        if (lineContainer) lineContainer.scrollTop = fallback.scrollTop;
+      });
+
+      fallback.addEventListener('keydown', (e) => {
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          const start = fallback.selectionStart;
+          const end = fallback.selectionEnd;
+          fallback.value = fallback.value.substring(0, start) + '    ' + fallback.value.substring(end);
+          fallback.selectionStart = fallback.selectionEnd = start + 4;
+          updateFallbackLineNumbers();
+        }
+      });
+    }
+    initFallbackEditor();
+
+    function initializeMonaco() {
+      if (typeof require === 'undefined') {
+        console.warn('Monaco require 로더를 찾을 수 없습니다. 기본 에디터로 실행합니다.');
+        return;
+      }
+
+      try {
+        require.config({ paths: { vs: 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs' } });
+        require(['vs/editor/editor.main'], function () {
+          try {
+            const mountTarget = document.getElementById('monaco-mount-point');
+            const fallbackWrapper = document.getElementById('fallback-editor-wrapper');
+            const currentCode = getEditorCode();
+
+            monacoEditor = monaco.editor.create(mountTarget, {
+              value: currentCode || problemState.starterCode,
+              language: 'python',
+              theme: 'vs-dark',
+              fontSize: 14,
+              fontFamily: "'Fira Code', 'Cascadia Code', Consolas, monospace",
+              automaticLayout: true,
+              minimap: { enabled: false },
+              lineNumbers: 'on',
+              tabSize: 4,
+              insertSpaces: true,
+              scrollBeyondLastLine: false,
+              cursorBlinking: 'smooth',
+              padding: { top: 12, bottom: 12 }
+            });
+
+            mountTarget.classList.remove('hidden');
+            if (fallbackWrapper) fallbackWrapper.classList.add('hidden');
+          } catch (e) {
+            console.warn('Monaco create 실패, 기본 에디터를 유지합니다:', e);
+          }
+        }, function (err) {
+          console.warn('Monaco 로드 오류, 기본 에디터를 유지합니다:', err);
+        });
+      } catch (e) {
+        console.warn('Monaco 초기화 예외:', e);
+      }
+    }
+
+    // 전역 단축키: F5 (코드 실행) 및 Alt + Shift + T (교사 관리자 모드)
+    window.addEventListener('keydown', function (e) {
+      if (e.key === 'F5') {
+        e.preventDefault();
+        if (e.shiftKey) {
+          stopPythonExecution();
+        } else {
+          toggleRunStop();
+        }
+      }
+      if (e.altKey && e.shiftKey && (e.key === 'T' || e.key === 't')) {
+        e.preventDefault();
+        requestTeacherAccess();
+      }
+    });
+
+    let secretClickCount = 0;
+    let secretClickTimer = null;
+    function handleSecretLogoClick() {
+      secretClickCount++;
+      clearTimeout(secretClickTimer);
+      
+      if (secretClickCount >= 3) {
+        secretClickCount = 0;
+        requestTeacherAccess();
+      } else {
+        secretClickTimer = setTimeout(() => {
+          secretClickCount = 0;
+        }, 600);
+      }
+    }
+
+    async function loadPythonRuntime() {
+      const terminal = document.getElementById('terminal-stdout');
+      const badge = document.getElementById('pyodide-status-badge');
+
+      try {
+        pyodideInstance = await loadPyodide({
+          stdout: (output) => appendTerminalLog(output, 'stdout'),
+          stderr: (error) => appendTerminalLog(error, 'stderr'),
+          stdin: () => ""
+        });
+
+        await pyodideInstance.runPythonAsync(`
+import ast
+import js
+
+async def __colab_input__(prompt=""):
+    val = await js.requestInteractiveTerminalInput(str(prompt) if prompt is not None else "")
+    return str(val)
+
+class _InteractiveInputTransformer(ast.NodeTransformer):
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        if isinstance(node.func, ast.Name) and node.func.id == "input":
+            return ast.Await(value=ast.Call(
+                func=ast.Name(id="__colab_input__", ctx=ast.Load()),
+                args=node.args,
+                keywords=node.keywords
+            ))
+        return node
+        
+    def visit_While(self, node):
+        self.generic_visit(node)
+        interrupt_stmt = ast.Expr(value=ast.Await(value=ast.Call(
+            func=ast.Attribute(value=ast.Name(id="js", ctx=ast.Load()), attr="checkPythonInterrupt", ctx=ast.Load()),
+            args=[], keywords=[]
+        )))
+        node.body.insert(0, interrupt_stmt)
+        return node
+        
+    def visit_For(self, node):
+        self.generic_visit(node)
+        interrupt_stmt = ast.Expr(value=ast.Await(value=ast.Call(
+            func=ast.Attribute(value=ast.Name(id="js", ctx=ast.Load()), attr="checkPythonInterrupt", ctx=ast.Load()),
+            args=[], keywords=[]
+        )))
+        node.body.insert(0, interrupt_stmt)
+        return node
+
+def __transform_code__(source_code):
+    try:
+        tree = ast.parse(source_code)
+        transformer = _InteractiveInputTransformer()
+        new_tree = transformer.visit(tree)
+        ast.fix_missing_locations(new_tree)
+        return ast.unparse(new_tree)
+    except Exception:
+        return source_code
+        `);
+
+        badge.className = "bg-green-500/20 text-green-300 border border-green-500/30 text-[11px] px-2 py-0.5 rounded flex items-center gap-1.5";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-green-400"></span>실행 준비 완료`;
+        terminal.innerHTML = '<div class="text-green-400 font-semibold mb-1">Python 3.12 인터프리터 준비 완료!</div><div class="text-gray-400 text-[11px]">상단의 [코드 실행] 버튼을 누르면 터미널에서 대화형으로 동작합니다.</div>';
+      } catch (err) {
+        badge.className = "bg-red-500/20 text-red-300 border border-red-500/30 text-[11px] px-2 py-0.5 rounded flex items-center gap-1.5";
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-red-400"></span>로딩 실패`;
+        terminal.innerHTML = `<div class="text-red-400">Pyodide 로딩 오류: ${err.message}</div>`;
+      }
+    }
+
+    loadPythonRuntime();
+    initializeMonaco();
+
+    async function executePythonCode() {
+      const terminal = document.getElementById('terminal-stdout');
+      const statusBadge = document.getElementById('terminal-status');
+
+      if (!pyodideInstance) {
+        showNotification("파이썬 인터프리터가 아직 로딩 중입니다. 잠시만 기다려주세요.", "warning");
+        return;
+      }
+
+      const rawCode = getEditorCode();
+      if (!rawCode || !rawCode.trim()) {
+        showNotification("실행할 파이썬 코드가 없습니다.", "warning");
+        return;
+      }
+
+      isPythonRunning = true;
+      updateRunButtonUI(true);
+
+      if (statusBadge) {
+        statusBadge.innerText = "실행 중...";
+        statusBadge.className = "text-[10px] bg-blue-500/20 text-blue-300 border border-blue-500/40 px-2 py-0.5 rounded ml-1";
+      }
+
+      appendTerminalLog(">>> python main.py 실행 시작...", "system");
+
+      try {
+        pyodideInstance.globals.set("__raw_student_code__", rawCode);
+        const transformedCode = pyodideInstance.runPython("__transform_code__(__raw_student_code__)");
+        await pyodideInstance.runPythonAsync(transformedCode);
+        appendTerminalLog(">>> 프로세스가 정상 종료되었습니다.\n", "system");
+      } catch (err) {
+        if (err.message && err.message.includes("강제 중지됨")) {
+          appendTerminalLog(">>> 🛑 사용자에 의해 실행이 강제 중지되었습니다.\n", "stderr");
+        } else {
+          appendTerminalLog(err.message, "stderr");
+        }
+      } finally {
+        isPythonRunning = false;
+        updateRunButtonUI(false);
+        if (statusBadge) {
+          statusBadge.innerText = "대기 중";
+          statusBadge.className = "text-[10px] bg-[#333] text-gray-400 px-2 py-0.5 rounded ml-1 font-normal";
+        }
+      }
+    }
+
+    function appendTerminalLog(text, streamType) {
+      const terminal = document.getElementById('terminal-stdout');
+      const line = document.createElement('div');
+      
+      if (streamType === 'stderr') {
+        line.className = "text-red-400 font-semibold";
+      } else if (streamType === 'system') {
+        line.className = "text-gray-500 italic py-0.5";
+      } else {
+        line.className = "text-green-300";
+      }
+
+      line.innerText = text;
+      terminal.appendChild(line);
+      terminal.scrollTop = terminal.scrollHeight;
+    }
+
+    function clearConsoleOutput() {
+      document.getElementById('terminal-stdout').innerHTML = '';
+      showNotification("터미널 콘솔을 지웠습니다.", "info");
+    }
+
+    function resetEditorCodePrompt() {
+      openConfirmDialog(
+        "코드 초기화",
+        "에디터에 작성한 코드를 지우고 문제의 처음 기본 코드로 되돌리시겠습니까?",
+        () => {
+          setEditorCode(problemState.starterCode);
+          showNotification("코드가 처음 상태로 초기화되었습니다.", "info");
+        }
+      );
+    }
+
+    function requestTeacherAccess() {
+      const pinModal = document.getElementById('teacher-pin-modal');
+      const pinInput = document.getElementById('input-teacher-pin');
+      const errorMsg = document.getElementById('pin-error-msg');
+      
+      pinInput.value = '';
+      errorMsg.classList.add('hidden');
+      pinModal.classList.remove('hidden');
+      setTimeout(() => pinInput.focus(), 60);
+    }
+
+    function closeTeacherPinModal() {
+      document.getElementById('teacher-pin-modal').classList.add('hidden');
+    }
+
+    function verifyTeacherPin() {
+      const pinInput = document.getElementById('input-teacher-pin');
+      const errorMsg = document.getElementById('pin-error-msg');
+      const enteredPin = pinInput.value.trim();
+
+      if (enteredPin === teacherSecurity.pin) {
+        closeTeacherPinModal();
+        openTeacherModal();
+        showNotification("교사 인증이 성공적으로 확인되었습니다.", "success");
+      } else {
+        errorMsg.innerText = "비밀번호가 올바르지 않습니다.";
+        errorMsg.classList.remove('hidden');
+        pinInput.classList.add('border-red-500');
+        pinInput.focus();
+        setTimeout(() => pinInput.classList.remove('border-red-500'), 1500);
+      }
+    }
+
+    function updateTeacherPinFromModal() {
+      const newPinInput = document.getElementById('edit-teacher-pin');
+      const newPin = newPinInput.value.trim();
+      if (!newPin || newPin.length < 4) {
+        showNotification("PIN 번호는 4자리 이상으로 설정해주세요.", "warning");
+        return;
+      }
+      teacherSecurity.pin = newPin;
+      newPinInput.value = '';
+      showNotification("교사 인증 PIN 번호가 안전하게 변경되었습니다.", "success");
+    }
+
+    function toggleTeacherBtnVisibility(isHidden) {
+      teacherSecurity.isButtonHidden = isHidden;
+      const btn = document.getElementById('teacher-access-btn');
+      if (isHidden) {
+        btn.classList.add('hidden');
+        btn.classList.remove('flex');
+        showNotification("교사 버튼이 숨겨졌습니다. [Alt + Shift + T] 또는 로고 3회 클릭으로 진입하세요.", "info");
+      } else {
+        btn.classList.remove('hidden');
+        btn.classList.add('flex');
+        showNotification("상단 메뉴에 교사 버튼이 다시 표시됩니다.", "info");
+      }
+    }
+
+    function openTeacherModal() {
+      const modal = document.getElementById('teacher-modal');
+      document.getElementById('edit-title').value = problemState.title;
+      document.getElementById('edit-desc').value = problemState.desc;
+      document.getElementById('edit-starter-code').value = problemState.starterCode;
+      document.getElementById('edit-sheet-url').value = problemState.googleSheetUrl || "";
+      document.getElementById('toggle-hide-btn').checked = teacherSecurity.isButtonHidden;
+
+      modal.classList.remove('hidden');
+    }
+
+    function closeTeacherModal() {
+      document.getElementById('teacher-modal').classList.add('hidden');
+    }
+
+    function toggleAppsScriptGuide() {
+      const guide = document.getElementById('apps-script-guide');
+      guide.classList.toggle('hidden');
+    }
+
+    function copyAppsScriptCode() {
+      const codeText = document.getElementById('apps-script-code-block').innerText;
+      const tempTextArea = document.createElement('textarea');
+      tempTextArea.value = codeText;
+      document.body.appendChild(tempTextArea);
+      tempTextArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(tempTextArea);
+      showNotification("Apps Script 코드가 클립보드에 복사되었습니다! 스프레드시트에 붙여넣으세요.", "success");
+    }
+
+    async function testSheetConnection() {
+      const testUrl = document.getElementById('edit-sheet-url').value.trim();
+      if (!testUrl) {
+        showNotification("먼저 테스트할 구글 Apps Script 웹앱 URL을 입력해주세요.", "warning");
+        return;
+      }
+      showNotification("스프레드시트로 테스트 신호를 전송 중입니다...", "info");
+      try {
+        await fetch(testUrl, {
+          method: "POST",
+          mode: "no-cors",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify({
+            timestamp: new Date().toLocaleString("ko-KR", { timeZone: "Asia/Seoul" }),
+            studentId: "TEST",
+            studentName: "교사 테스트",
+            problemTitle: "[연결 테스트]",
+            points: 100,
+            hintsUsed: 0,
+            aiQuestions: 0,
+            hintsDeducted: 0,
+            code: "# 구글 스프레드시트 연동 테스트 완료"
+          })
+        });
+        showNotification("연결 신호가 성공적으로 전송되었습니다! 스프레드시트에 테스트 행이 추가되었는지 확인하세요.", "success");
+      } catch (err) {
+        showNotification(`연결 실패: ${err.message}`, "error");
+      }
+    }
+
+    function saveTeacherProblem() {
+      const newTitle = document.getElementById('edit-title').value.trim();
+      const newDesc = document.getElementById('edit-desc').value.trim();
+      const newStarter = document.getElementById('edit-starter-code').value;
+      const newSheetUrl = document.getElementById('edit-sheet-url').value.trim();
+
+      if (!newTitle) {
+        showNotification("문제 제목을 입력해 주세요.", "warning");
+        return;
+      }
+
+      problemState.title = newTitle;
+      problemState.desc = newDesc;
+      problemState.starterCode = newStarter;
+      problemState.googleSheetUrl = newSheetUrl;
+
+      aiQuestionsCount = 0;
+
+      document.getElementById('problem-title').innerHTML = `
+        <span class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
+        ${problemState.title}
+      `;
+      document.getElementById('problem-desc').innerText = problemState.desc;
+      
+      setEditorCode(problemState.starterCode);
+
+      updateAiCountUI();
+      closeTeacherModal();
+      showNotification("과제 내용이 반영되었으며 횟수가 초기화되었습니다.", "success");
+    }
+
+    function toggleAiChatPanel() {
+      const panel = document.getElementById('ai-chat-panel');
+      const btn = document.getElementById('ai-toggle-btn');
+      if (panel.classList.contains('hidden')) {
+        panel.classList.remove('hidden');
+        btn.classList.add('bg-purple-600/40', 'border-purple-400');
+      } else {
+        panel.classList.add('hidden');
+        btn.classList.remove('bg-purple-600/40', 'border-purple-400');
+      }
+    }
+
+    function clearAiChat() {
+      openConfirmDialog("대화 내용 비우기", "AI 튜터와의 대화 내용을 모두 지우시겠습니까? (사용한 질문 횟수는 복구되지 않습니다)", () => {
+        const chatContainer = document.getElementById('ai-chat-messages');
+        chatContainer.innerHTML = `
+          <div class="flex gap-2">
+            <div class="w-6 h-6 rounded-full bg-purple-600/30 text-purple-300 border border-purple-500/40 flex items-center justify-center shrink-0 text-xs">
+              <i class="ph-fill ph-robot"></i>
+            </div>
+            <div class="flex-1 bg-[#25252d] border border-[#383846] p-2.5 rounded-lg rounded-tl-none text-gray-200 leading-relaxed space-y-1">
+              <div class="font-semibold text-purple-300 flex items-center justify-between text-[11px]">
+                <span>AI 정보 보조교사</span>
+                <span class="text-gray-500 text-[10px]">수업 지원</span>
+              </div>
+              <p>대화가 초기화되었습니다. 수행평가 중 막히는 부분이 있다면 질문해 주세요. <b>(최대 3회 질문 가능)</b></p>
+            </div>
+          </div>
+        `;
+        showNotification("대화창이 초기화되었습니다.", "info");
+      });
+    }
+
+    function sendQuickPrompt(promptText) {
+      const input = document.getElementById('ai-chat-input');
+      input.value = promptText;
+      handleAiChatSubmit();
+    }
+
+    async function handleAiChatSubmit() {
+      if (isAiGenerating) return;
+
+      const input = document.getElementById('ai-chat-input');
+      const question = input.value.trim();
+      if (!question) return;
+
+      if (aiQuestionsCount >= MAX_AI_QUESTIONS) {
+        showNotification(`AI 튜터 이용 횟수(최대 3회)가 모두 끝났습니다. 스스로 문제를 해결해 보세요!`, "error");
+        return;
+      }
+
+      aiQuestionsCount += 1;
+      updateAiCountUI();
+
+      appendAiChatMessage('user', question);
+      input.value = '';
+
+      const loadingMsgId = appendAiLoadingMessage();
+      isAiGenerating = true;
+      const sendBtn = document.getElementById('ai-chat-send-btn');
+      sendBtn.disabled = true;
+
+      try {
+        const studentCode = getEditorCode();
+        const aiResponseText = await callGeminiTutorAPI(question, studentCode);
+        removeAiLoadingMessage(loadingMsgId);
+        appendAiChatMessage('assistant', aiResponseText);
+        showNotification(`AI 튜터의 답변이 도착했습니다! (남은 횟수: ${MAX_AI_QUESTIONS - aiQuestionsCount}회)`, "success");
+      } catch (err) {
+        aiQuestionsCount = Math.max(0, aiQuestionsCount - 1);
+        updateAiCountUI();
+
+        removeAiLoadingMessage(loadingMsgId);
+        // HTML 이스케이프 문자열 오류(태그 노출) 수정을 위해 텍스트만 깔끔하게 전달
+        appendAiChatMessage('assistant', `⚠️ 답변 생성 실패: ${err.message}\n\n💡 해결 방법:\n- 구글 스프레드시트 Apps Script 연동 URL 및 Gemini API 키 설정을 확인해 주세요.\n- 오류로 인해 질문 횟수는 차감되지 않았습니다.`);
+      } finally {
+        isAiGenerating = false;
+        sendBtn.disabled = false;
+      }
+    }
+
+    async function callGeminiTutorAPI(userQuestion, studentCode) {
+      if (!problemState.googleSheetUrl) {
+        throw new Error("선생님 구글 스프레드시트 웹앱 URL이 등록되지 않았습니다.");
+      }
+
+      const systemPrompt = `당신은 대한민국 고등학교 1학년 정보(컴퓨터) 과목의 친절하고 유능한 'AI 프로그래밍 보조교사'입니다.
+현재 수업 주제는 '학급 분리수거 포인트 적립 프로그램 만들기 (while 무한 루프, 조건문, 변수 누적)'입니다.
+현재 학생들은 이 내용을 바탕으로 '수행평가'를 진행 중입니다.
+
+[🌟 핵심 교육 원칙 - 반드시 지킬 것!]
+1. 정답 코드나 완성된 코드를 절대 제공하지 마세요. (예: "total_points += 10", "while True:" 등 직접적인 코드 작성 금지)
+2. 학생이 스스로 생각할 수 있도록 '학습했던 예제'를 참고하라는 힌트를 주고, 반문하는 형태로 끝맺으세요.
+3. 힌트를 줄 때는 반드시 아래 [수업 예제 매핑 가이드]를 참고하여 "예제 O번을 참고해서 이렇게 되려면 어떻게 코드를 작성할 수 있을까?" 형태로 물어보세요.
+
+[📖 수업 예제 매핑 가이드 (힌트 제공용)]
+- 무한 루프 생성 (while): "예제 31번" (while 1: 사용법)
+- 특정 입력 시 루프 탈출 (break): "예제 31번" (if 조건문과 break 활용법)
+- 변수 값 누적 연산 (+=): "예제 32번" (total += i 와 같은 누적 합계 원리)
+- 다중 조건 분기 (if-elif-else): "예제 22번" (조건에 따라 다른 점수를 배점하는 논리)
+- 입력받기 (input): "예제 12번", "예제 20번"
+
+[💬 응답 예시]
+학생: 무한루프 어떻게 만들더라?
+AI 튜터: 무한히 코드를 반복하려면 while 반복문을 활용해야 해요. 수업 시간에 배운 '예제 31번'을 참고하면 반복문을 계속 실행하도록 만들 수 있어요. 예제 31번을 참고해서 첫 번째 줄을 어떻게 작성할 수 있을까요?
+
+학생: 종이팩이면 10점 더하는거 어떻게 해?
+AI 튜터: 특정 값을 변수에 누적해서 더하려면 '+=' 연산자를 사용할 수 있어요! '예제 32번'에서 total 변수에 값을 더하던 방법을 참고해 볼까요? 예제 32번을 응용하면 total_points 에 10을 더하는 코드를 어떻게 작성할 수 있을까요?`;
+
+      const promptPayload = `[현재 실습 과제]
+- 과제명: ${problemState.title}
+- 내용: ${problemState.desc}
+
+[학생이 현재 작성 중인 파이썬 코드]
+\`\`\`python
+${studentCode || "(작성된 코드가 비어 있음)"}
+\`\`\`
+
+[학생 질문]
+${userQuestion}`;
+
+      const requestBody = {
+        action: "ai_tutor",
+        systemPrompt: systemPrompt,
+        promptPayload: promptPayload
+      };
+
+      const response = await fetch(problemState.googleSheetUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(requestBody)
+      });
+
+      if (!response.ok) {
+        throw new Error(`연결 오류가 발생했습니다. (HTTP ${response.status})`);
+      }
+
+      const result = await response.json();
+      if (result.status === "success" && result.reply) {
+        return result.reply;
+      } else {
+        throw new Error(result.message || "답변을 생성하지 못했습니다.");
+      }
+    }
+
+    function appendAiChatMessage(role, text) {
+      const chatContainer = document.getElementById('ai-chat-messages');
+      const msgDiv = document.createElement('div');
+      msgDiv.className = "flex gap-2";
+
+      if (role === 'user') {
+        msgDiv.innerHTML = `
+          <div class="flex-1 flex justify-end">
+            <div class="max-w-[85%] bg-purple-900/40 border border-purple-500/40 text-purple-100 p-2.5 rounded-lg rounded-tr-none text-xs leading-relaxed whitespace-pre-wrap">
+              ${escapeHtml(text)}
+            </div>
+          </div>
+          <div class="w-6 h-6 rounded-full bg-blue-600/30 text-blue-300 border border-blue-500/40 flex items-center justify-center shrink-0 text-xs">
+            <i class="ph-bold ph-user"></i>
+          </div>
+        `;
+      } else {
+        msgDiv.innerHTML = `
+          <div class="w-6 h-6 rounded-full bg-purple-600/30 text-purple-300 border border-purple-500/40 flex items-center justify-center shrink-0 text-xs">
+            <i class="ph-fill ph-robot"></i>
+          </div>
+          <div class="flex-1 bg-[#25252d] border border-[#383846] p-2.5 rounded-lg rounded-tl-none text-gray-200 leading-relaxed text-xs space-y-1 shadow-sm">
+            <div class="font-semibold text-purple-300 flex items-center justify-between text-[11px]">
+              <span>AI 정보 보조교사</span>
+              <span class="text-green-400 text-[10px] flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-green-400"></span>답변 완료</span>
+            </div>
+            <div class="whitespace-pre-wrap font-sans text-gray-200 leading-relaxed">${escapeHtml(text)}</div>
+          </div>
+        `;
+      }
+
+      chatContainer.appendChild(msgDiv);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+    }
+
+    function appendAiLoadingMessage() {
+      const chatContainer = document.getElementById('ai-chat-messages');
+      const loadingId = 'ai-loading-' + Date.now();
+      const msgDiv = document.createElement('div');
+      msgDiv.id = loadingId;
+      msgDiv.className = "flex gap-2";
+      msgDiv.innerHTML = `
+        <div class="w-6 h-6 rounded-full bg-purple-600/30 text-purple-300 border border-purple-500/40 flex items-center justify-center shrink-0 text-xs">
+          <i class="ph-fill ph-robot"></i>
+        </div>
+        <div class="bg-[#25252d] border border-[#383846] p-2.5 rounded-lg rounded-tl-none text-gray-300 text-xs flex items-center gap-2">
+          <span class="inline-block w-2 h-2 rounded-full bg-purple-400 animate-pulse"></span>
+          <span>선생님이 코드를 꼼꼼히 살펴보고 힌트를 준비하고 있습니다...</span>
+        </div>
+      `;
+      chatContainer.appendChild(msgDiv);
+      chatContainer.scrollTop = chatContainer.scrollHeight;
+      return loadingId;
+    }
+
+    function removeAiLoadingMessage(loadingId) {
+      const el = document.getElementById(loadingId);
+      if (el) el.remove();
+    }
+
+    function escapeHtml(string) {
+      return String(string)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      const chatInput = document.getElementById('ai-chat-input');
+      if (chatInput) {
+        chatInput.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            handleAiChatSubmit();
+          }
+        });
+      }
+
+      // 초기 로그인 화면 엔터키 지원
+      const initId = document.getElementById('initial-student-id');
+      const initName = document.getElementById('initial-student-name');
+      const handleInitEnter = (e) => {
+        if (e.key === 'Enter') startAssessment();
+      };
+      if (initId) initId.addEventListener('keydown', handleInitEnter);
+      if (initName) initName.addEventListener('keydown', handleInitEnter);
+    });
+
+    // --- 부정행위(화면 이탈) 방지 로직 ---
+    function triggerCheatWarning() {
+      if (!isAssessmentActive) return;
+      
+      // 1초 내 중복 감지 방지 (쿨다운)
+      if (leaveWarningTimeout) return;
+      leaveWarningTimeout = setTimeout(() => { leaveWarningTimeout = null; }, 1000);
+
+      leaveCount++;
+
+      if (leaveCount >= MAX_LEAVE_COUNT) {
+        isAssessmentActive = false; // 추가 감지 중지
+        forceSubmitAssessment(); // 버튼을 기다리지 않고 즉시 강제 제출 실행
+        return;
+      }
+      
+      // 1, 2회 누적 시 경고창 표시
+      const modal = document.getElementById('cheat-warning-modal');
+      const title = document.getElementById('cheat-warning-title');
+      const msg = document.getElementById('cheat-warning-msg');
+      const btn = document.getElementById('cheat-warning-btn');
+
+      title.innerText = "⚠️ 화면 이탈 감지";
+      title.className = "text-xl font-bold text-white mb-3 tracking-tight";
+      msg.innerHTML = `수행평가 중 다른 화면(탭/프로그램)으로의 이동이 감지되었습니다.<br><br>누적 경고 횟수: <span class="text-red-400 font-bold text-lg">${leaveCount} / ${MAX_LEAVE_COUNT}</span> 회<br><br><span class="text-[11px] text-gray-500">3회 이상 이탈 시 답안이 강제로 자동 제출됩니다.</span>`;
+      
+      btn.innerHTML = "평가로 돌아가기";
+      btn.disabled = false;
+      btn.onclick = () => {
+        modal.classList.add('hidden');
+      };
+      
+      modal.classList.remove('hidden');
+    }
+
+    // 화면 3회 이탈 시 즉시 작동하는 강제 제출 함수
+    async function forceSubmitAssessment() {
+      const modal = document.getElementById('cheat-warning-modal');
+      const title = document.getElementById('cheat-warning-title');
+      const msg = document.getElementById('cheat-warning-msg');
+      const btn = document.getElementById('cheat-warning-btn');
+
+      // 강제 제출 모달로 화면 덮기
+      title.innerText = "🚨 평가 강제 종료";
+      title.className = "text-xl font-bold text-red-400 mb-3 tracking-tight";
+      msg.innerHTML = `화면 이탈이 <b>총 ${MAX_LEAVE_COUNT}회</b> 누적되어 답안을 강제 제출하고 있습니다...`;
+      
+      btn.disabled = true;
+      btn.innerHTML = `<i class="ph-bold ph-spinner animate-spin"></i><span>서버에 전송 중...</span>`;
+      modal.classList.remove('hidden');
+
+      // 백그라운드 강제 제출 시도
+      await submitCodeToGoogleSheet(true);
+
+      // 경고창 숨기기 (submitCodeToGoogleSheet 내부에서 완료화면을 띄움)
+      modal.classList.add('hidden');
+    }
+
+    // 브라우저 탭 숨김 또는 최소화 감지
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) triggerCheatWarning();
+    });
+
+    // 브라우저 창 포커스 잃음 감지 (알트 탭 등)
+    window.addEventListener("blur", () => {
+      triggerCheatWarning();
+    });
+
+    // 우클릭(컨텍스트 메뉴) 차단 방지
+    document.addEventListener("contextmenu", (e) => {
+      if (isAssessmentActive) e.preventDefault();
+    });
+
+    // 화면 초기 로딩 렌더링
+    document.getElementById('problem-title').innerHTML = `
+      <span class="w-2 h-2 rounded-full bg-blue-500 shrink-0"></span>
+      ${problemState.title}
+    `;
+    document.getElementById('problem-desc').innerText = problemState.desc;
+    updateAiCountUI();
+    updateStudentBadgeUI();
+  </script>
+</body>
+</html>
